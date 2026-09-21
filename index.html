@@ -1024,7 +1024,7 @@ const DOORLOCK_PUBLIC_DOC = firestoreDB.collection('monthliv').doc('doorlockPubl
 // 방 가격 원장. 대시보드와 연장 계산기(Calculator/Extend.html)가 같은 값을 봐야 해서 한 문서에
 // 모아두고, 계산기는 로그인 없이 읽어야 하므로 공개 읽기 규칙을 쓴다(도어락 공개 미러와 같은 구조).
 const ROOM_PRICES_DOC = firestoreDB.collection('monthliv').doc('roomPrices');
-// 호텔 스테이 지점별 매출 현황. VPMS(pms.vendit.co.kr)에서 하루 3번(14/18/22시) 값을
+// 호텔 스테이 지점별 매출 현황. VPMS(pms.vendit.co.kr)에서 값을 ("새로고침" 버튼 요청이 있을 때)
 // 긁어오는 로컬 자동화 스크립트(vpms-report-automation, Firebase Admin SDK로 씀)가
 // 채워 넣고, 이 대시보드는 읽기 전용으로 구독만 한다.
 const HOTEL_SALES_DOC = firestoreDB.collection('monthliv').doc('hotelStaySales');
@@ -6782,7 +6782,7 @@ function renderStatsView(){
   return wrap;
 }
 
-// VPMS(pms.vendit.co.kr)에서 지점별·월별 매출을 하루 3번(14/18/22시) 긁어오는 로컬
+// VPMS(pms.vendit.co.kr)에서 지점별·월별 매출을 "새로고침" 버튼 요청이 있을 때 긁어오는 로컬
 // 자동화 스크립트(vpms-report-automation)가 monthliv/hotelStaySales에 써 넣은 값을
 // 그대로 표로 보여준다. 이 대시보드는 읽기만 하고, 값을 만들거나 고치는 화면은 아니다.
 // 새로고침 버튼을 누른 뒤부터 watcher.py가 실제로 값을 갱신할 때까지는 시간이
@@ -11796,7 +11796,7 @@ async function initApp(user){
     err=> console.error('방 가격 실시간 구독 실패:', err));
 
   // 호텔 스테이 매출도 같은 방식으로 구독 — 문서 하나라 비용은 연결 시 1회 +
-  // 자동화 스크립트가 하루 3번 쓸 때마다 1회.
+  // 자동화 스크립트가 쓸 때마다(새로고침 버튼 처리 후) 1회.
   if(hotelSalesUnsubscribe) hotelSalesUnsubscribe();
   hotelSalesUnsubscribe = HOTEL_SALES_DOC.onSnapshot(applyHotelSalesSnapshot,
     err=> console.error('호텔 스테이 매출 실시간 구독 실패:', err));
