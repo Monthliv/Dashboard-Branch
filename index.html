@@ -1306,7 +1306,7 @@ function coalesceEditRows(rowsDesc){
 // 보인다" 같은 문제는 화면만 봐서는 캐시를 쓴 건지, 서버에서 0건을 받은 건지, 권한 오류로
 // 실패한 건지 구분이 안 돼서 진단이 계속 헛돌았다. 관리자 설정의 "데이터 로딩 상태"에서
 // 그대로 보여준다.
-const APP_BUILD = '2026-09-21-a';
+const APP_BUILD = '2026-09-21-b';
 let LOAD_DIAG = {
   contracts: { count: 0, source: '아직 불러오지 않음', error: '' },
   history:   { count: 0, source: '아직 불러오지 않음', error: '' },
@@ -6687,6 +6687,12 @@ function renderShortcutsView(){
 }
 
 /* ---------------- stats view ---------------- */
+// 입실율 글자색 기준(담당자 요청 2026-09-21): 85% 미만 빨강, 85% 이상 90% 미만 파랑, 90% 이상은 기본색.
+// 화면에 보이는 값(반올림한 정수)으로 판정한다 — 84.6%가 "85%"로 보이면 파랑으로 보여야 숫자와 색이 어긋나지 않는다.
+function occRateColor(rate){
+  return rate >= 90 ? 'var(--ink)' : (rate >= 85 ? 'var(--st-forsale)' : 'var(--st-hold)');
+}
+
 function renderStatsView(){
   const wrap = document.createElement('div');
   wrap.style.paddingTop = '18px';
@@ -6758,7 +6764,7 @@ function renderStatsView(){
     const occRate = total ? Math.round((occupied/total)*100) : 0;
     totals.total += total; totals.occupied += occupied; totals.forSale += forSale;
     totals.hold += holdRooms.length; totals.reserved += reserved;
-    const occColor = occRate >= 90 ? 'var(--ink)' : (occRate >= 80 ? 'var(--st-forsale)' : 'var(--st-hold)');
+    const occColor = occRateColor(occRate);
     const holdText = holdCountOnly ? holdRooms.length
       : holdRooms.length
         ? holdRooms.map(r=> esc(r.note ? `${r.number}: ${r.note}` : `${r.number}`)).join('<br>')
@@ -6770,7 +6776,7 @@ function renderStatsView(){
     tbody.appendChild(tr);
   });
   const totalOccRate = totals.total ? Math.round((totals.occupied/totals.total)*100) : 0;
-  const totalOccColor = totalOccRate >= 90 ? 'var(--ink)' : (totalOccRate >= 80 ? 'var(--st-forsale)' : 'var(--st-hold)');
+  const totalOccColor = occRateColor(totalOccRate);
   const totalTr = document.createElement('tr');
   totalTr.className = 'branch-table-total';
   totalTr.innerHTML = `<td>전체</td>
@@ -8612,7 +8618,8 @@ const HANDOVER_NOTES = [
     '입실자 상태(이용중/입실확정 등)는 계약이 아니라 입실자 레코드에서 계산한다. 반대로 타임라인·계약만료는 계약 기준이라, 계약 데이터가 없는 외부 채널 예약(엔코스테이·리브애니웨어)이 누락되지 않도록 별도 처리가 들어가 있다.',
     '계산기 예비 가격(Calculator/room-prices.js의 ROOMS 배열)은 원장을 못 읽었을 때만 쓰는 값이니 거기서 가격을 고치지 말 것 — 고쳐도 대시보드와 어긋나기만 한다. 가격은 관리자 설정 > 방 가격 관리에서 올린다.',
     '방 가격(타입별 가격·1인 추가금)을 지점 화면에서 직접 입력하는 UI는 없앴다(관리자 설정의 메뉴는 "타입 관리"로, 타입 추가/삭제만 한다). 방 카드에 보이는 가격은 방 가격 원장에서 호실로 찾아 보여주는 값이고, 원장에 없는 방은 표시하지 않는다. 다만 branch.typePrices 데이터와 지점/호실 엑셀 일괄 업데이트의 가격 열은 그대로 남아 있으니, 코드에 가격이 보인다고 화면에서 관리하는 것으로 오해하지 말 것.',
-    '정산 수수료율·보증금·환불계좌는 이 대시보드에서 관리하지 않는다. 코드에는 정산 계산기와 관련 지점 필드(commissionRate, managesDeposit 등)가 남아 있지만 화면에서 제외된 상태이고, 실제 운영은 다른 곳에서 이뤄진다. 여기서 관리하는 것으로 오해하지 말 것.'
+    '정산 수수료율·보증금·환불계좌는 이 대시보드에서 관리하지 않는다. 코드에는 정산 계산기와 관련 지점 필드(commissionRate, managesDeposit 등)가 남아 있지만 화면에서 제외된 상태이고, 실제 운영은 다른 곳에서 이뤄진다. 여기서 관리하는 것으로 오해하지 말 것.',
+    '홈 화면 "지점별 현황"의 입실율 글자색은 occRateColor 한 곳에서 정한다(담당자 요청 2026-09-21): 85% 미만 빨강, 85% 이상 90% 미만 파랑, 90% 이상 기본색. 예전에는 80/90 기준이었다. 화면에 보이는 반올림 정수로 판정하니(84.6% → "85%" → 파랑) 기준을 바꿀 때 지점 줄과 전체 줄이 같은 함수를 쓰는지만 확인하면 된다.'
   ]},
   { title: '이관 시 권한 체크리스트', items: [
     'GitHub 저장소(Monthliv/Dashboard-Branch) 협업자 추가 — 푸시 권한이 곧 배포 권한이다.',
