@@ -358,7 +358,8 @@ if(/\/handover$/.test(location.pathname)) location.replace(location.pathname + '
         <thead><tr><th>항목</th><th>위치</th><th>내용</th></tr></thead>
         <tbody>
           <tr><td>스크립트</td><td>자동화가 돌고 있는 PC의 <code>vpms-report-automation</code> 폴더</td><td>Python + Playwright. Git 저장소가 아니라 이 PC에만 있는 폴더입니다.</td></tr>
-          <tr><td>VPMS 로그인 정보</td><td>그 폴더의 <code>.env</code> 파일</td><td><code>VPMS_USERNAME</code>, <code>VPMS_PASSWORD</code> 두 줄. 파일 안에 평문으로 저장되며 어디에도 업로드되지 않습니다.</td></tr>
+          <tr><td>VPMS 로그인 정보</td><td>대시보드 <strong>관리자 설정 → VPMS 계정</strong>(우선), 그 폴더의 <code>.env</code>(비상용)</td><td>대시보드에서 저장하면 브라우저에서 암호화되어 Firestore에 올라가고, 자동화 PC가 복호화해서 씁니다(원래 값은 화면·Firestore·Firebase 콘솔 어디서도 볼 수 없음). 저장된 값이 없을 때만 <code>.env</code>의 <code>VPMS_USERNAME</code>, <code>VPMS_PASSWORD</code>를 씁니다.</td></tr>
+          <tr><td>암호 해독 열쇠</td><td>그 폴더의 <code>vpms-credential-private-key.pem</code></td><td>대시보드에서 저장한 VPMS 계정을 푸는 개인 열쇠. 자동화 PC가 처음 켜질 때 스스로 만들고 그 PC 밖으로 나가지 않습니다. 없어지면 새로 만들어지고, 대시보드에서 계정을 다시 저장하면 됩니다.</td></tr>
           <tr><td>Firebase 쓰기 권한</td><td>그 폴더의 <code>firebase-service-account.json</code></td><td>monthliv-482bd 프로젝트의 서비스 계정 키. 대시보드 로그인 계정과는 별개입니다.</td></tr>
           <tr><td>실행 방식</td><td>그 PC의 Windows 작업 스케줄러 "VPMS 수동 새로고침 대기"</td><td>정해진 시각에 자동으로 돌지 않고, 대시보드의 "새로고침" 버튼을 누르면 이 대기 프로그램이 요청을 받아 그때 한 번 수집합니다(창 없이 백그라운드로 상시 실행, 오류는 <code>logs</code> 폴더에 기록). 그 PC가 꺼져 있으면 버튼을 눌러도 처리되지 않고, 켜지는 대로 대기 중이던 요청부터 처리합니다.</td></tr>
           <tr><td>브라우저(Playwright)</td><td>그 폴더의 <code>browsers</code> 폴더</td><td>수집용 브라우저 파일입니다. 폴더째 복사하면 같이 옮겨지고, 없으면 <code>PLAYWRIGHT_BROWSERS_PATH</code>를 그 폴더의 <code>browsers</code>로 지정한 뒤 <code>python -m playwright install chromium</code>을 실행합니다.</td></tr>
@@ -368,13 +369,15 @@ if(/\/handover$/.test(location.pathname)) location.replace(location.pathname + '
 
     <p><strong>VPMS 아이디·비밀번호가 바뀌었을 때:</strong></p>
     <ol>
-      <li>자동화가 돌고 있는 PC에서 <code>vpms-report-automation\.env</code> 파일을 메모장으로 엽니다.</li>
-      <li><code>VPMS_USERNAME</code>, <code>VPMS_PASSWORD</code> 값을 새 아이디·비밀번호로 고치고 저장합니다.</li>
-      <li>따로 재시작하거나 다시 실행할 필요 없습니다. 다음에 대시보드의 "새로고침" 버튼을 누르는 시점부터 새 계정으로 로그인합니다.</li>
+      <li><span class="who">슈퍼어드민</span>대시보드 → 관리자 설정 → <strong>VPMS 계정</strong>에서 새 아이디·비밀번호를 입력하고 "저장"을 누릅니다.</li>
+      <li>저장 후 "지금 새로고침을 실행해서 확인할까요?"에서 예를 누르면, 같은 화면의 "마지막 로그인 결과"가 <strong>로그인 성공</strong>으로 바뀌는지 볼 수 있습니다(실패하면 값을 확인해 다시 저장).</li>
+      <li>따로 재시작할 필요 없습니다. 자동화 PC가 켜져 있고 대기 프로그램이 떠 있어야 결과가 나옵니다.</li>
     </ol>
+    <p>대시보드를 쓸 수 없을 때의 비상 방법: 자동화 PC의 <code>vpms-report-automation\.env</code> 파일을 메모장으로 열어 <code>VPMS_USERNAME</code>, <code>VPMS_PASSWORD</code> 값을 고치고 저장합니다(대시보드에 저장된 계정이 있으면 그쪽이 우선이니, 그때는 관리자 설정 화면의 안내를 확인하세요).</p>
+    <div class="note"><p>이 기능이 동작하려면 Firestore 보안 규칙에 <code>monthliv/vpmsCredentialKey</code>(읽기: 슈퍼어드민, 쓰기: 없음)와 <code>monthliv/vpmsCredentials</code>(읽기·쓰기: 슈퍼어드민) 블록이 있어야 합니다. 3단계에서 넘기는 "보안 규칙 사본"에 이 블록이 들어 있는지 확인하세요.</p></div>
     <p>Firebase 서비스 계정 키가 만료됐거나 다시 만들어야 하면, <a href="https://console.firebase.google.com/project/monthliv-482bd/settings/serviceaccounts/adminsdk" target="_blank" rel="noopener">Firebase 콘솔의 서비스 계정 설정</a>에서 "새 비공개 키 생성"으로 새로 받아 같은 이름(<code>firebase-service-account.json</code>)으로 그 폴더에 덮어 저장하면 됩니다.</p>
 
-    <div class="note"><p>이 자동화는 해당 PC가 켜져서 로그인되어 있는 동안만 동작합니다. 담당 PC를 바꾸거나 다른 사람에게 넘길 때는, 이 폴더 전체를 새 PC로 옮기고 위 표의 두 파일(<code>.env</code>, <code>firebase-service-account.json</code>)과 작업 스케줄러 등록을 그대로(또는 새로) 만들어줘야 계속 동작합니다. Git 저장소로 관리되지 않으니 옮길 때 폴더째로 복사해야 합니다.</p></div>
+    <div class="note"><p>이 자동화는 해당 PC가 켜져서 로그인되어 있는 동안만 동작합니다. 담당 PC를 바꾸거나 다른 사람에게 넘길 때는, 이 폴더 전체를 새 PC로 옮기고 위 표의 파일들(<code>.env</code>, <code>firebase-service-account.json</code>, <code>vpms-credential-private-key.pem</code>)과 작업 스케줄러 등록을 그대로(또는 새로) 만들어줘야 계속 동작합니다. 열쇠 파일(<code>.pem</code>)을 옮기지 않으면 새로 만들어지므로, 그 경우 대시보드에서 VPMS 계정을 한 번 다시 저장하세요. Git 저장소로 관리되지 않으니 옮길 때 폴더째로 복사해야 합니다.</p></div>
   </section>
 
   <section id="checklist">
