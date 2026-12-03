@@ -1322,7 +1322,7 @@ function coalesceEditRows(rowsDesc){
 // 보인다" 같은 문제는 화면만 봐서는 캐시를 쓴 건지, 서버에서 0건을 받은 건지, 권한 오류로
 // 실패한 건지 구분이 안 돼서 진단이 계속 헛돌았다. 관리자 설정의 "데이터 로딩 상태"에서
 // 그대로 보여준다.
-const APP_BUILD = '2026-12-02-a';
+const APP_BUILD = '2026-12-03-a';
 let LOAD_DIAG = {
   contracts: { count: 0, source: '아직 불러오지 않음', error: '' },
   history:   { count: 0, source: '아직 불러오지 않음', error: '' },
@@ -6850,7 +6850,7 @@ const HOTEL_SALES_IMAGE_COLUMNS = [
   { label:'월', align:'center', bg:'#FFFBE6', fg:'#8a7220', bold:true, value:r=> r.month + '월' },
   { label:'총 매출', align:'right', value:r=> formatWon(r.revenue) },
   { label:'객단가', align:'right', value:r=> formatWon(r.adr) },
-  { label:'객실당 매출', align:'right', value:r=> formatWon(r.revpar) },
+  { label:'RevPAR', align:'right', value:r=> formatWon(r.revpar) },
   { label:'총 객실수', align:'right', value:r=> String(r.totalRooms) },
   { label:'숙박자수', align:'right', value:r=> String(r.occupied) },
   { label:'점유율', align:'right', value:r=> r.rate + '%' },
@@ -7066,7 +7066,7 @@ function renderHotelSalesSection(){
   table.className = 'branch-table hotel-sales-table';
   const th = (label)=> `<th style="text-align:center;background:var(--accent-soft);color:var(--accent-ink);">${label}</th>`;
   const MONTH_BG = '#FFFBE6', MONTH_FG = '#8a7220';
-  table.innerHTML = `<thead><tr><th style="text-align:center;background:var(--accent-soft);color:var(--accent-ink);">지점</th>${th('월')}${th('총 매출')}${th('객단가')}${th('객실당 매출')}${th('총 객실수')}${th('숙박자수')}${th('점유율')}</tr></thead>`;
+  table.innerHTML = `<thead><tr><th style="text-align:center;background:var(--accent-soft);color:var(--accent-ink);">지점</th>${th('월')}${th('총 매출')}${th('객단가')}${th('RevPAR')}${th('총 객실수')}${th('숙박자수')}${th('점유율')}</tr></thead>`;
   const tbody = document.createElement('tbody');
   const branchSpans = computeBranchRowSpans(HOTEL_SALES.rows);
   HOTEL_SALES.rows.forEach((r, idx)=>{
