@@ -1322,7 +1322,7 @@ function coalesceEditRows(rowsDesc){
 // 보인다" 같은 문제는 화면만 봐서는 캐시를 쓴 건지, 서버에서 0건을 받은 건지, 권한 오류로
 // 실패한 건지 구분이 안 돼서 진단이 계속 헛돌았다. 관리자 설정의 "데이터 로딩 상태"에서
 // 그대로 보여준다.
-const APP_BUILD = '2026-12-03-a';
+const APP_BUILD = '2026-12-03-b';
 let LOAD_DIAG = {
   contracts: { count: 0, source: '아직 불러오지 않음', error: '' },
   history:   { count: 0, source: '아직 불러오지 않음', error: '' },
@@ -7182,7 +7182,8 @@ function adminHelpSections(){
       notes:[
         '가격표를 올리면 방 타입도 가격표 기준으로 바뀝니다. 바뀌는 호실은 저장 전 확인 창에 먼저 나오고, 가격표에 없는 호실의 타입은 그대로 둡니다.',
         '엑셀 작성: 호실 하나가 한 줄입니다. 같은 지점·룸타입이면서 가격이 같은 호실은 저장할 때 자동으로 묶입니다. 2인 입실료, 기존회원 1박(2인)이 없으면 비워 두세요. "성수기 1인 입실료"와 "성수기 적용월"은 시기에 따라 가격이 바뀌는 방만 채웁니다.',
-        '관리표(.xlsm)는 지점마다 기준 가격 열이 다릅니다. 마곡·잠실·가산은 "가격", 고려대 안암역은 "성수기가격", 강남 일원은 "변동가격", 구로는 "초기 세팅 가격"(1박 비용은 신규·기존 같은 값), 방배 이수역은 "가격"과 "3분기 가격"을 함께 저장해 7~9월에만 3분기 가격을 씁니다. 나머지 지점은 "가격"을 씁니다. 종로종각·청량리·충무로 시트는 읽지 않습니다.'
+        '관리표(지점정보_관리표.xlsx)는 Drive에서 내려받은 그대로 올리면 됩니다. 2026년 12월 개편된 관리표는 모든 고시원 시트에 "기존 가격 / 신규 가격 / 목표 가격"이 있고, 정상 입실료로는 "기존 가격"을 씁니다. 호텔·호스텔 시트(청량리·종로종각·충무로·왕십리·신촌)와 "_양식" 시트는 읽지 않습니다. 관리표에 없는 지점(예: 제휴 종료된 지점)은 가격표에서 빠집니다.',
+        '개편 전 관리표(.xlsm)도 그대로 올릴 수 있습니다. 이때는 지점마다 기준 가격 열이 달라 고려대 안암역은 "성수기가격", 강남 일원은 "변동가격", 구로는 "초기 세팅 가격", 방배 이수역은 "가격"과 "3분기 가격"을 쓰고 나머지는 "가격"을 씁니다.'
       ],
       cautions:[
         '업로드하면 기존 가격표 전체가 새 내용으로 바뀝니다. 일부만 고칠 때도 전체가 담긴 파일을 올리세요.',
@@ -8105,7 +8106,12 @@ function applyRoomPriceUpload(parsed){
    오산·강남 일원·구로는 왼쪽 1박 비용이 비어 있고 오른쪽 참조표에만 값이 있어서, 왼쪽이
    비면 방타입으로 오른쪽에서 찾아온다. 열의 순서·개수가 시트마다 달라(같은 이름이 두 번
    나오기도 한다) 위치를 세지 않고 이름으로 찾고, 두 번째 "방타입" 열을 좌우 경계로 삼는다. */
-const MGMT_SKIP_SHEETS = ['지점_목록', '호텔스테이_객실별인원', '청량리', '종로종각', '충무로'];
+const MGMT_SKIP_SHEETS = ['지점_목록', '호텔스테이_객실별인원', '청량리', '종로종각', '충무로', '왕십리', '신촌'];
+// 2026-12 관리표 개편 이후 입실료 열은 모든 고시원 시트에서 "기존 가격 / 신규 가격 / 목표 가격"
+// 세 칸이다. 원장 p1(방 카드·연장·환불 계산기 정상가)은 예전 "가격" 열과 같은 의미인 "기존 가격"을
+// 쓴다. 아래 지점별 규칙(성수기가격·변동가격 등)은 개편 전 관리표를 올릴 때만 쓰이고, 그 열이 없으면
+// 이 순서대로 찾는다. 가격 열이 하나도 없는 시트(호스텔·양식 시트)는 경고 없이 건너뛴다.
+const MGMT_BASE_PRICE_FALLBACKS = ['기존 가격', '가격'];
 // 기준으로 삼을 입실료 열이 지점마다 다르다(담당자 확인 사항). 키·값 모두 공백을 뺀 이름이다.
 const MGMT_PRICE_RULES = {
   '마곡발산역':      { base: '가격' },
@@ -8120,9 +8126,17 @@ const MGMT_PRICE_RULES = {
 // 관리표의 시트 이름을 대시보드에 등록된 지점명으로 맞춘다. 표기가 서로 달라
 // ("신대방삼거리역A" vs "먼슬리브 신대방삼거리역 A동") 도어락에서 쓰던 정규화를 재사용하되,
 // "성수"와 "성수역"처럼 한쪽이 다른 쪽에 포함되는 이름이 있어 정확히 일치하는 것을 먼저 본다.
+// 관리표 시트 이름의 오타·꼬리표. "서울대밴처타운역(오키도키)"처럼 괄호 안 구분 표기와 오타가
+// 섞여 있어, 괄호를 떼고 아는 오타를 고친 뒤 대시보드 지점명과 맞춘다.
+const MGMT_SHEET_TYPOS = [['밴처', '벤처']];
+function cleanMgmtSheetTitle(sheetTitle){
+  let t = String(sheetTitle || '').replace(/\([^)]*\)/g, '').trim();
+  MGMT_SHEET_TYPOS.forEach(([bad, good])=>{ t = t.split(bad).join(good); });
+  return t;
+}
 function resolveMgmtBranchName(sheetTitle){
   const fallback = { name: '먼슬리브 ' + sheetTitle, matched: false };
-  const norm = normalizeForDoorlockBranchMatch(sheetTitle);
+  const norm = normalizeForDoorlockBranchMatch(cleanMgmtSheetTitle(sheetTitle));
   if(!norm) return fallback;
   const names = (DB.branches || []).map(b=> b.name).filter(Boolean);
   let hit = names.filter(n=> normalizeForDoorlockBranchMatch(n) === norm);
@@ -8202,7 +8216,8 @@ function parseManagementWorkbook(wb){
     const hdr = (grid[0] || []).map(nk);
     if(hdr.indexOf('호수') < 0 || hdr.indexOf('방타입') < 0) return;   // 지점 시트가 아님
 
-    const rule = MGMT_PRICE_RULES[nk(title)] || { base: '가격' };
+    if(/_양식$/.test(title)) return;                                    // 빈 입력 양식 시트
+    const rule = Object.assign({}, MGMT_PRICE_RULES[nk(title)] || { base: '가격' });
     const typeCols = [];
     hdr.forEach((h, i)=>{ if(h === '방타입') typeCols.push(i); });
     const leftEnd = typeCols.length > 1 ? typeCols[1] : hdr.length;
@@ -8212,9 +8227,15 @@ function parseManagementWorkbook(wb){
       return -1;
     };
 
-    const iBase = findLeft(rule.base);
+    let iBase = findLeft(rule.base);
     if(iBase < 0){
-      warnings.push(`${title} 시트 — 기준 가격 열 "${rule.base}"을(를) 찾지 못해 건너뜁니다.`);
+      const alt = MGMT_BASE_PRICE_FALLBACKS.find(n=> findLeft(n) >= 0);
+      if(alt){ rule.base = alt; iBase = findLeft(alt); }
+    }
+    if(iBase < 0){
+      // 가격 열이 아예 없는 시트(호스텔 등)는 고시원 가격표 대상이 아니다.
+      const hasAnyPrice = hdr.slice(0, leftEnd).some(h=> /가격$/.test(h));
+      if(hasAnyPrice) warnings.push(`${title} 시트 — 기준 가격 열 "${rule.base}"을(를) 찾지 못해 건너뜁니다.`);
       return;
     }
     const iRoom = findLeft('호수');
@@ -8252,7 +8273,8 @@ function parseManagementWorkbook(wb){
       const cells = grid[r] || [];
       const roomRaw = cleanKeyLoose(cells[iRoom]);
       if(!roomRaw || !/^\d/.test(roomRaw)) continue;      // 빈 줄·합계 줄
-      const roomNo = /^\d+(?:\.0+)?$/.test(roomRaw) ? (String(parseInt(roomRaw, 10)) + '호') : roomRaw;
+      // "101 (오키도키)"처럼 호수 뒤에 괄호 구분 표기가 붙은 칸도 "101호"로 맞춘다.
+      const roomNo = /^\d+(?:\.0+)?(?:\s*\([^)]*\))?$/.test(roomRaw) ? (String(parseInt(roomRaw, 10)) + '호') : roomRaw;
       const type = cleanKeyLoose(cells[iType]);
       if(!type){ skipped.push(`[${title} ${roomNo}] 방타입이 비어 있음`); continue; }
 
@@ -8304,7 +8326,8 @@ function parseManagementWorkbook(wb){
   });
 
   if(items.length === 0){
-    return { error: '지점 시트를 찾지 못했습니다.\n"호수"와 "방타입" 열이 있는 시트가 하나 이상 있어야 합니다.' };
+    return { error: '지점 시트를 찾지 못했습니다.\n"호수"와 "방타입" 열이 있는 시트가 하나 이상 있어야 합니다.'
+      + (warnings.length ? `\n\n${warnings.slice(0,8).join('\n')}` : '') };
   }
 
   // 대시보드에 없는 지점명으로 저장되면 그 지점 방 카드에는 가격이 조용히 안 붙는다.
@@ -8607,6 +8630,7 @@ const HANDOVER_NOTES = [
     '방 가격은 monthliv/roomPrices 문서 하나에 모아두고 대시보드와 연장·환불 계산기가 함께 읽는다(두 계산기는 Calculator 저장소의 room-prices.js 하나를 공유하며 SDK 없이 Firestore REST로 읽으므로 이 문서만 공개 읽기 권한이 필요하다). 환불 계산기는 embed.js로 다른 페이지에 삽입되어 쓰이고 이 원장의 1인 입실료로 정상 입실료를 채우므로, 원장 업로드는 환불 예상 금액에도 바로 영향을 준다. 대시보드는 이 문서를 실시간 구독하므로, 업로드하면 켜둔 모든 탭의 방 카드 가격이 새로고침 없이 바뀐다. 업로드는 두 가지 형식을 받는다 — 대시보드가 내려준 가격표(호실 1개 = 1행), 그리고 실무에서 쓰는 지점정보_관리표.xlsm 원본. 관리표는 시트마다 기준 가격 열 이름이 다르고(가격/성수기가격/변동가격/초기 세팅 가격) 같은 헤더가 한 시트에 두 번 나오므로, 열 위치를 세지 말고 이름으로 찾을 것. 두 번째 "방타입" 열이 호실별 표와 방타입별 1박 요금 참조표의 경계다.',
     '관리표에 1박 금액이 비어 있는 지점이 있다(오산의 신규 1박). 빈 칸을 0원으로 덮어쓰면 연장 계산기가 0원을 계산하므로, 업로드 시 그런 칸은 원장에 이미 있는 금액을 유지한다. 이 안전장치를 제거하지 말 것.',
     '같은 지점·룸타입인데 호실마다 가격이 다른 곳이 있다(구로 트리니티B는 3가지, 고려대 206호). 그래서 연장·환불 계산기에는 룸타입 선택이 없고(담당자 요청으로 삭제), 지점에서 호실을 바로 골라 그 호실이 들어있는 행에서 가격을 가져온다. 룸타입으로 찾으면 나머지 가격대의 호실이 사라지거나 금액이 틀린다.',
+    '2026-12 관리표 개편: 고시원 시트의 입실료 열이 "기존 가격/신규 가격/목표 가격"으로 바뀌었다. 지점별 규칙(MGMT_PRICE_RULES)의 열이 없으면 MGMT_BASE_PRICE_FALLBACKS 순서("기존 가격" → "가격")로 찾는다. 가격 열이 없는 호텔·호스텔 시트와 "_양식" 시트는 조용히 건너뛴다. 시트 이름의 괄호 표기·오타("서울대밴처타운역(오키도키)")는 cleanMgmtSheetTitle에서 정리하고, "101 (오키도키)" 같은 호수도 "101호"로 맞춘다.',
     '방배 이수역은 7~9월 입실료가 다르다. 분기마다 다시 올리는 것을 잊기 쉬워서, 원장에 평시가와 성수기가를 함께 저장하고 조회 시점의 달로 고른다(p1Alt / altMonths). 시기별 가격이 있는 지점이 늘면 관리표 규칙표(MGMT_PRICE_RULES)에 alt 열만 추가하면 된다.',
     '관리자 설정의 사용법·주의사항은 화면 문구가 아니라 도움말(adminHelpSections — 관리자 설정 상단 "도움말"과 각 영역 제목 옆 ?)에 모아 두었다. 화면에서 설명 문구를 뺐기 때문에, 관리자 설정에 버튼이나 동작을 추가·변경하면 도움말도 반드시 함께 고칠 것 — 도움말이 틀리면 사용자가 알아챌 방법이 없다.',
     '중복 계약 정리는 버튼 하나로 세 기준(완전 동일 → 계약일만 정정 → 계약기간만 정정)을 차례로 적용한다. 기준별로 따로 판정해 합치면 서로를 근거로 한 묶음을 통째로 지울 수 있어서(완전히 같은 A·A′ 사이에 계약기간만 고친 C가 끼어 등록된 경우), 앞 단계에서 지울 계약은 빼고 다음 단계를 판정한다(planContractDedupe). 판정 함수에 pool을 넘기는 이유가 이것이니 없애지 말 것.',
