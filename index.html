@@ -1322,7 +1322,7 @@ function coalesceEditRows(rowsDesc){
 // 보인다" 같은 문제는 화면만 봐서는 캐시를 쓴 건지, 서버에서 0건을 받은 건지, 권한 오류로
 // 실패한 건지 구분이 안 돼서 진단이 계속 헛돌았다. 관리자 설정의 "데이터 로딩 상태"에서
 // 그대로 보여준다.
-const APP_BUILD = '2026-12-04-b';
+const APP_BUILD = '2026-12-04-c';
 let LOAD_DIAG = {
   contracts: { count: 0, source: '아직 불러오지 않음', error: '' },
   history:   { count: 0, source: '아직 불러오지 않음', error: '' },
@@ -3223,7 +3223,24 @@ function renderRoomEditForm(room){
       <label class="field-label">판매 상태</label>
       <select data-f="saleStatus">${STATUS_LIST_MANUAL.map(s=>`<option ${s===room.saleStatus?'selected':''}>${s}</option>`).join('')}</select>
     </div>
+    <div>
+      <label class="field-label">호실 번호</label>
+      <input type="text" data-f="number" value="${esc(room.number || '')}" placeholder="예: 305">
+    </div>
   `;
+  // 호실 번호 바꾸기. 입실자·계약 등은 room.id로 연결돼 있어 번호만 바꿔도 그대로 따라온다.
+  // 방 가격은 가격표의 호실 번호와 같아야 붙으므로(예: 관리표 "801호"), 번호가 다르면 여기서 맞춘다.
+  const numberInput = grid.querySelector('[data-f="number"]');
+  if(numberInput) numberInput.addEventListener('change', ()=>{
+    const next = cleanKeyLoose(numberInput.value).replace(/호$/, '').trim();
+    if(!next){ showAlert('호실 번호를 입력해주세요.'); numberInput.value = room.number || ''; return; }
+    if(next === room.number){ numberInput.value = next; return; }
+    if(roomNumberTaken(room.branchId, next, room.id)){
+      showAlert(`같은 지점에 이미 ${next}호가 있습니다.`); numberInput.value = room.number || ''; return;
+    }
+    logChange(`호실 번호 변경: ${room.number}호 → ${next}호`);
+    room.number = next; render();
+  });
   const saleStatusSel = grid.querySelector('[data-f="saleStatus"]');
   if(saleStatusSel) saleStatusSel.addEventListener('change', (e)=>{ logChange(`${room.number}호 판매상태 변경: ${room.saleStatus} → ${e.target.value}`); room.saleStatus = e.target.value; if(room.saleStatus === '판매보류') room.forSale = false; render(); });
   wrap.appendChild(grid);
