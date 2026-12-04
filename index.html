@@ -670,7 +670,7 @@
     background:#fff; border-radius:14px; padding:20px; max-width:380px; width:100%;
     box-shadow:0 12px 40px rgba(0,0,0,.22);
   }
-  .modal-msg{ font-size:13.5px; color:var(--ink); white-space:pre-wrap; line-height:1.6; margin-bottom:16px; }
+  .modal-msg{ font-size:13.5px; color:var(--ink); white-space:pre-wrap; line-height:1.6; margin-bottom:16px; max-height:62vh; overflow:auto; }
   .modal-btn-row{ display:flex; justify-content:flex-end; gap:8px; }
   /* 방 카드 "이력" 창: 입퇴실·수정이력·청소이력 탭. 제목과 탭은 위에 고정해 목록을 스크롤해도 탭이 보이게 한다. */
   .modal-box.room-hist-box{ max-width:680px; max-height:82vh; overflow:auto; padding:0; }
@@ -1467,7 +1467,7 @@ async function saveState(){
       pendingEditEntries = [];   // 저장되지 않은 변경은 수정 이력으로 남기지 않는다
       if(note) note.textContent = '⚠ 저장 건너뜀 · 다른 곳에서 방금 저장된 내용이 있어요 · 새로고침 필요';
       showAlert('다른 담당자(또는 다른 탭/기기)가 방금 이 대시보드를 먼저 저장했습니다.\n이 상태로 저장하면 그 변경사항이 사라질 수 있어 이번 저장은 건너뛰었습니다.\n\n페이지를 새로고침한 뒤, 방금 하신 수정을 다시 적용해주세요.');
-      return;
+      return false;
     }
     lastKnownUpdatedAt = nowIso;
     if(note) note.textContent = '자동 저장됨 · 이 대시보드를 사용하는 모든 사람에게 공유됩니다';
@@ -1475,6 +1475,7 @@ async function saveState(){
     pendingChangeSummary = '';
     writeChangeLog(summary);
     flushEditHistory();
+    return true;
   }catch(e){
     // 예전에는 오류를 콘솔에만 남기고 화면엔 뭉뚱그린 문구만 보여줬는데, 그러면 실제로 저장이
     // 실패해도 담당자가 알아채기 어렵고(방금 한 수정이 조용히 사라진 것처럼 보임), 진짜 원인(용량
@@ -1489,6 +1490,7 @@ async function saveState(){
         ? '\n\n저장하려는 데이터가 문서 용량 제한을 넘은 것으로 보입니다. 개발팀에 문의해주세요.'
         : '\n\n네트워크를 확인한 뒤 다시 시도하거나, 계속되면 개발팀에 이 오류 메시지를 전달해주세요.')
     );
+    return false;
   } finally {
     saveInFlight = false;
     // 저장이 진행되는 동안 반영을 미뤄뒀던 실시간 동기화 데이터(핵심 데이터·계약 둘 다)가 있으면,
@@ -4433,7 +4435,7 @@ function moveContractsToRoom(list, toRoomId, movedOn, names){
 // 시트에 고시원 명 "독립생활", 방이름 "성수역점 5층 사무실"로 들어온다. 방이름의 첫 단어를 지점으로
 // 보고(지점명·단축명과 정규화해서 정확히 같을 때만), 나머지에서 호실을 찾는다:
 //   1) 호실 번호가 적혀 있으면 그 호실  2) 없으면 방 타입이 방이름에 들어 있는 호실("사무실")
-//   3) 그런 호실이 여럿이면 "5층" 같은 층 표기로 좁힌다.
+//   3) 방이름에 "5층" 같은 층 표기가 있으면 그 층의 호실만 남긴다.
 // 지점이나 호실이 하나로 정해지지 않으면 null — 엉뚱한 방에 계약을 붙이느니 "못 찾음"으로 남긴다.
 function resolveContractRoomFromRoomName(roomRaw){
   const text = cleanKeyLoose(roomRaw);
@@ -4456,11 +4458,17 @@ function resolveContractRoomFromRoomName(roomRaw){
     const compact = (v)=> cleanKeyLoose(v).replace(/\s+/g, '');
     const full = compact(text);
     hit = rooms.filter(r=>{ const t = compact(r.type); return t && full.includes(t); });
-    if(hit.length > 1){
-      const floor = rest.match(/(\d+)\s*층/);
-      if(floor) hit = hit.filter(r=>{
-        const digits = String(r.number || '').replace(/\D/g, '');
-        return digits.length >= 3 && String(parseInt(digits.slice(0, -2), 10)) === String(parseInt(floor[1], 10));
+    // 방이름에 "5층"처럼 층이 적혀 있으면 층이 다른 호실은 뺀다(호실이 하나뿐이어도 층이 다르면 붙이지 않는다).
+    // 호실 번호로 층을 알 수 없는 방("옥탑" 등)은 층으로 거르지 않는다.
+    const floor = rest.match(/(\d+)\s*층/);
+    if(floor){
+      const wantFloor = String(parseInt(floor[1], 10));
+      hit = hit.filter(r=>{
+        const num = String(r.number || '');
+        const named = num.match(/(\d+)\s*층/);
+        if(named) return String(parseInt(named[1], 10)) === wantFloor;
+        if(!/^\d{3,4}$/.test(num.replace(/호$/, ''))) return true;
+        return String(parseInt(num.replace(/호$/, '').slice(0, -2), 10)) === wantFloor;
       });
     }
   }
@@ -7242,7 +7250,7 @@ function adminHelpSections(){
         '가격표를 올리면 방 타입도 가격표 기준으로 바뀝니다. 바뀌는 호실은 저장 전 확인 창에 먼저 나오고, 가격표에 없는 호실의 타입은 그대로 둡니다.',
         '엑셀 작성: 호실 하나가 한 줄입니다. 같은 지점·룸타입이면서 가격이 같은 호실은 저장할 때 자동으로 묶입니다. 2인 입실료, 기존회원 1박(2인)이 없으면 비워 두세요. "성수기 1인 입실료"와 "성수기 적용월"은 시기에 따라 가격이 바뀌는 방만 채웁니다.',
         '관리표(지점정보_관리표.xlsx)는 Drive에서 내려받은 그대로 올리면 됩니다. 2026년 12월 개편된 관리표는 모든 고시원 시트에 "기존 가격 / 신규 가격 / 목표 가격"이 있고, 정상 입실료로는 "신규 가격"을 쓰고, 신규 가격이 비어 있는 호실만 "기존 가격"을 씁니다. 호텔·호스텔 시트(청량리·종로종각·충무로·왕십리·신촌)와 "_양식" 시트는 읽지 않습니다. 관리표에 없는 지점(예: 제휴 종료된 지점)은 가격표에서 빠집니다.',
-        '관리표를 올리면 지점·호실 목록도 관리표대로 맞춥니다. 관리표에만 있는 지점·호실은 새로 만들고, 대시보드에만 있는 지점·호실은 지웁니다. 무엇이 만들어지고 지워지는지는 저장 전 확인 창에 먼저 나옵니다. 입실자·예약이 있는 호실은 지우지 않고 알려주며, 번호만 바뀐 것으로 보이는 호실(한 지점에서 하나가 사라지고 하나가 생긴 경우)은 그대로 두니 방 카드 연필 > 호실 번호에서 바꿔주세요.',
+        '관리표를 올리면 지점·호실 목록도 관리표대로 맞춥니다. 관리표에만 있는 지점·호실은 새로 만들고, 대시보드에만 있는 지점·호실은 지웁니다(한 번에 지점 1개, 빈 호실 10개까지 — 그보다 많으면 파일이 잘못된 것으로 보고 아무것도 지우지 않습니다). 무엇이 만들어지고 지워지는지는 저장 전 확인 창에 먼저 나옵니다. 입실자·예약이 있는 호실은 지우지 않고 알려주며, 한 지점에 관리표에 없는 호실과 새 호실이 함께 있으면 번호가 바뀐 것일 수 있어 그대로 두니 방 카드 연필 > 호실 번호에서 바꿔주세요.',
         '개편 전 관리표(.xlsm)도 그대로 올릴 수 있습니다. 이때는 지점마다 기준 가격 열이 달라 고려대 안암역은 "성수기가격", 강남 일원은 "변동가격", 구로는 "초기 세팅 가격", 방배 이수역은 "가격"과 "3분기 가격"을 쓰고 나머지는 "가격"을 씁니다.'
       ],
       cautions:[
@@ -8130,11 +8138,17 @@ function applyRoomPriceUpload(parsed){
   const numsCount = parsed.rooms.reduce((a, r)=> a + (r.nums || []).length, 0);
   // 이 가격표로 바꾸면 방 타입이 달라지는 호실(방 카드의 방 타입도 가격표 기준으로 맞춘다).
   const typeChanges = roomTypeSyncPlan(parsed.rooms);
+  // 가격표는 통째로 바뀐다. 지금 가격표에 있던 지점이 새 파일에 없으면 그 지점은 가격이 사라지므로 먼저 알린다.
+  const lostBranches = [...new Set((ROOM_PRICES.rooms || []).map(r=> r.b))].filter(b=> !branches.has(b));
+  const priceDropWarning = lostBranches.length
+    ? `⚠ 지금 가격표에 있는 지점 ${lostBranches.length}개가 이 파일에는 없어 가격이 사라집니다: ${lostBranches.slice(0,6).map(n=> cleanKeyLoose(n)).join(', ')}${lostBranches.length > 6 ? ` … 외 ${lostBranches.length - 6}개` : ''}\n`
+    : '';
   showConfirm(
     `방 가격을 아래 내용으로 교체할까요?\n\n`
       + (parsed.source ? `· 읽은 파일: ${parsed.source}\n` : '')
       + `· ${branches.size}개 지점 / ${parsed.rooms.length}개 타입 / 호실 ${numsCount}개\n`
       + `· 기존 ${before}개 타입은 이 내용으로 완전히 대체됩니다.\n`
+      + priceDropWarning
       + (parsed.warnings && parsed.warnings.length
           ? `\n확인 필요 ${parsed.warnings.length}건:\n${parsed.warnings.slice(0,8).join('\n')}\n`
             + (parsed.warnings.length > 8 ? `… 외 ${parsed.warnings.length - 8}건\n` : '')
@@ -8152,14 +8166,24 @@ function applyRoomPriceUpload(parsed){
         const typed = applyRoomTypeSync(roomTypeSyncPlan());
         logChange(`방 가격 업데이트: ${parsed.rooms.length}개 타입` + (typed ? ` · 방 타입 ${typed}개 호실 변경` : '')
           + (stText ? ` · 관리표 반영: ${stText}` : ''));
-        if(typed || stText) scheduleSave();
         render();
+        const done = (stateSaved)=>{
+        if(!stateSaved){
+          // 가격표(별도 문서)는 저장됐지만 지점·호실·방 타입 변경은 저장되지 않았다. 맞췄다고 알리면 안 된다.
+          showAlert(`방 가격은 저장했습니다. (${parsed.rooms.length}개 타입)\n\n다만 지점·호실·방 타입 변경은 저장되지 않았습니다.\n페이지를 새로고침한 뒤 관리표를 한 번 더 올려주세요.`);
+          return;
+        }
         showAlert(`방 가격을 저장했습니다. (${parsed.rooms.length}개 타입)`
           + (typed ? `\n방 타입 ${typed}개 호실도 가격표 기준으로 바꿨습니다.` : '')
           + (stText ? `\n지점·호실도 관리표대로 맞췄습니다: ${stText}` : '')
+          + (st && st.deleteBlocked ? `\n\n관리표에 없는 지점 ${st.deleteBlocked.branches}개·빈 호실 ${st.deleteBlocked.rooms}개는 너무 많아 삭제하지 않았습니다. 관리표 전체가 담긴 파일이 맞는지 확인하세요.` : '')
           + (st && st.kept.length ? `\n\n관리표에 없지만 입실자·예약이 있어 남긴 호실 ${st.kept.length}개:\n${st.kept.slice(0,10).join(', ')}` : '')
-          + (st && st.renames ? `\n\n번호만 바뀐 것으로 보이는 호실 ${st.renames}개는 그대로 뒀습니다. 방 카드 연필 > 호실 번호에서 바꿔주세요.` : '')
+          + (st && st.renames.length ? `\n\n관리표에 없는 호실과 새 호실이 함께 있는 지점(${st.renames.join(', ')})은 그대로 뒀습니다. 번호가 바뀐 것이면 방 카드 연필 > 호실 번호에서 바꿔주세요.` : '')
           + `\n연장·환불 계산기에도 바로 반영됩니다.`);
+        };
+        // 지점·호실이 바뀌었으면 저장이 실제로 끝난 것을 확인한 뒤에 결과를 알린다.
+        if(typed || stText){ clearTimeout(saveTimer); saveTimer = null; return saveState().then(done); }
+        done(true);
       }).catch(e=>{
         showAlert(`방 가격 저장에 실패했습니다.\n\n오류 내용: ${(e && e.message) || e}`);
       });
@@ -8217,7 +8241,7 @@ function resolveMgmtRoomTagBranch(roomRaw){
 // 관리표 "지점_목록" 시트의 정식 지점명(한글). 대시보드에 아직 없는 지점의 시트를 만났을 때
 // "먼슬리브 천호스테이" 같은 임시 이름 대신 정식 이름("먼슬리브 천호 스테이")을 쓰기 위한 목록이다.
 // 호텔 스테이는 이 대시보드의 지점이 아니라서 뺀다.
-function mgmtOfficialBranchNames(wb){
+function mgmtOfficialBranchNames(wb, hotelOnly){
   const sheet = wb && wb.Sheets && wb.Sheets['지점_목록'];
   if(!sheet) return [];
   let grid;
@@ -8231,35 +8255,90 @@ function mgmtOfficialBranchNames(wb){
   for(let r = hi + 1; r < grid.length; r++){
     const name = cleanKeyLoose((grid[r] || [])[iName]);
     if(!name) continue;
-    if(iKind >= 0 && /hotel/i.test(String(grid[r][iKind] || ''))) continue;
+    const isHotel = /호텔/.test(name) || (iKind >= 0 && /hotel/i.test(String(grid[r][iKind] || '')));
+    if(isHotel !== !!hotelOnly) continue;
     out.push(name);
   }
   return out;
 }
-function resolveMgmtBranchName(sheetTitle, officialNames){
-  const norm = normalizeForDoorlockBranchMatch(cleanMgmtSheetTitle(sheetTitle));
-  const pick = (names)=>{
-    let hit = names.filter(n=> normalizeForDoorlockBranchMatch(n) === norm);
-    if(hit.length === 0){
-      hit = names.filter(n=>{
-        const x = normalizeForDoorlockBranchMatch(n);
-        return x && (x.includes(norm) || norm.includes(x));
-      });
+// 시트 이름을 지점명과 견줄 때 쓰는 정규화. 관리표 시트는 전부 먼슬리브 지점이므로 "먼슬리브"를
+// 붙여서 "구로스테이"·"천호스테이"의 "스테이"도 일반 명칭으로 떨어지게 한다(-> "구로", "천호").
+function mgmtSheetNorm(sheetTitle){
+  return normalizeForDoorlockBranchMatch('먼슬리브 ' + cleanMgmtSheetTitle(sheetTitle));
+}
+// 호텔 스테이 지점은 관리표에 호실·가격이 없어서 이 기능의 대상이 아니다(만들지도 지우지도 않는다).
+function isMgmtHotelBranch(branch){ return !!branch && /호텔/.test(String(branch.name || '')); }
+
+/* 관리표의 지점 시트들을 대시보드 지점과 한꺼번에 짝짓는다.
+   시트를 하나씩 따로 맞추면 "성수역" 시트가 새 지점일 때 이름이 포함된 "성수" 지점에 붙어버린다
+   (호실이 엉뚱한 지점에 생긴다). 그래서 이름이 정확히 같은 짝을 먼저 다 정한 뒤, 남은 시트만
+   남은 지점과 "포함 관계"로 맞춘다.
+     matched   : 대시보드 지점을 찾음(name = 그 지점명)
+     ambiguous : 후보가 여럿이라 정할 수 없음 -> 그 시트는 읽지 않고 후보 지점은 건드리지 않는다
+     그 외      : 대시보드에 없는 새 지점(name = 지점_목록의 정식 이름, 없으면 "먼슬리브 + 시트 이름") */
+function resolveMgmtSheets(titles, officialNames, hotelNames){
+  const out = new Map();
+  const branches = (DB.branches || []).filter(b=> b.name && !isMgmtHotelBranch(b))
+    .map(b=> ({ name: b.name, norm: normalizeForDoorlockBranchMatch(b.name) })).filter(b=> b.norm);
+  const sheets = (titles || []).map(t=> ({ title: t, norm: mgmtSheetNorm(t) }));
+  const claimed = new Set();
+
+  sheets.forEach(sh=>{
+    if(!sh.norm) return;
+    const hit = branches.filter(b=> b.norm === sh.norm);
+    if(hit.length === 1 && !claimed.has(hit[0].name)){
+      out.set(sh.title, { name: hit[0].name, matched: true });
+      claimed.add(hit[0].name);
+    }else if(hit.length >= 1){
+      out.set(sh.title, { name: '', matched: false, ambiguous: true, candidates: hit.map(b=> b.name) });
     }
+  });
+  // 이름이 정확히 같은 시트가 둘이면(같은 지점을 가리키는 시트가 중복) 둘 다 믿을 수 없다.
+  out.forEach((v, title)=>{
+    if(!v.ambiguous) return;
+    v.candidates.forEach(n=>{
+      out.forEach((w, t2)=>{ if(w.matched && w.name === n){ out.set(t2, { name: '', matched: false, ambiguous: true, candidates: [n] }); } });
+      claimed.add(n);
+    });
+  });
+
+  const rest = sheets.filter(sh=> sh.norm && !out.has(sh.title));
+  const cand = new Map();   // 시트 -> 포함 관계로 맞는 남은 지점들
+  rest.forEach(sh=>{
+    cand.set(sh.title, branches.filter(b=> !claimed.has(b.name) && (b.norm.includes(sh.norm) || sh.norm.includes(b.norm))));
+  });
+  // 한 지점을 여러 시트가 노리면 이름 길이가 가장 가까운 시트만 남긴다(같으면 아무도 못 가진다).
+  branches.forEach(b=>{
+    const wanting = rest.filter(sh=> cand.get(sh.title).some(x=> x.name === b.name));
+    if(wanting.length < 2) return;
+    const dist = (sh)=> Math.abs(sh.norm.length - b.norm.length);
+    const best = Math.min(...wanting.map(dist));
+    const winners = wanting.filter(sh=> dist(sh) === best);
+    wanting.forEach(sh=>{
+      if(winners.length === 1 && winners[0] === sh) return;
+      if(winners.length > 1 && winners.includes(sh)){ sh.tied = (sh.tied || []).concat(b.name); }
+      cand.set(sh.title, cand.get(sh.title).filter(x=> x.name !== b.name));
+    });
+  });
+  const hotelNorms = new Set((hotelNames || []).map(n=> normalizeForDoorlockBranchMatch(n)).filter(Boolean));
+  const pickOfficial = (norm)=>{
+    const names = (officialNames || []).filter(n=> !(DB.branches || []).some(b=> b.name === n));
+    let hit = names.filter(n=> normalizeForDoorlockBranchMatch(n) === norm);
+    if(hit.length === 0) hit = names.filter(n=>{ const x = normalizeForDoorlockBranchMatch(n); return x && (x.includes(norm) || norm.includes(x)); });
     return hit.length === 1 ? hit[0] : null;
   };
-  const official = norm ? pick(officialNames || []) : null;
-  const fallback = { name: official || ('먼슬리브 ' + String(sheetTitle).trim()), matched: false };
-  if(!norm) return fallback;
-  const names = (DB.branches || []).map(b=> b.name).filter(Boolean);
-  let hit = names.filter(n=> normalizeForDoorlockBranchMatch(n) === norm);
-  if(hit.length === 0){
-    hit = names.filter(n=>{
-      const x = normalizeForDoorlockBranchMatch(n);
-      return x && (x.includes(norm) || norm.includes(x));
-    });
-  }
-  return hit.length === 1 ? { name: hit[0], matched: true } : fallback;
+  rest.forEach(sh=>{
+    const c = cand.get(sh.title);
+    if(sh.tied && sh.tied.length){ out.set(sh.title, { name: '', matched: false, ambiguous: true, candidates: sh.tied }); return; }
+    if(c.length === 1){ out.set(sh.title, { name: c[0].name, matched: true }); claimed.add(c[0].name); return; }
+    if(c.length > 1){ out.set(sh.title, { name: '', matched: false, ambiguous: true, candidates: c.map(x=> x.name) }); return; }
+    const official = pickOfficial(sh.norm);
+    // 대시보드에 없는 시트인데 지점_목록에서는 호텔 스테이로만 나오는 이름이면 호텔 시트다 — 지점을 만들지 않는다.
+    if(!official && (/호텔/.test(sh.title) || hotelNorms.has(sh.norm))){ out.set(sh.title, { name: '', matched: false, hotel: true }); return; }
+    out.set(sh.title, { name: official || ('먼슬리브 ' + cleanMgmtSheetTitle(sh.title)), matched: false });
+  });
+  sheets.forEach(sh=>{ if(!out.has(sh.title)) out.set(sh.title, { name: '먼슬리브 ' + String(sh.title).trim(), matched: false }); });
+  return out;
 }
 
 function looksLikeManagementWorkbook(wb){
@@ -8316,24 +8395,35 @@ function parseManagementWorkbook(wb){
   const warnings = [];
   const sheetsUsed = [];
   const unresolved = [];
+  const ambiguousSheets = [];
   const fallback = mgmtNightFallbackMap();
   const officialNames = mgmtOfficialBranchNames(wb);
   const structure = [];              // 관리표에 적힌 호실 전부(가격이 비어 가격표에서 빠지는 줄도 포함)
   const protectedBranches = new Set(); // 이 파일로는 호실을 알 수 없는 지점(호텔 시트·읽지 못한 시트) — 지우지 않는다
-  const protect = (t)=>{ const b = resolveMgmtBranchName(t, officialNames); if(b.matched) protectedBranches.add(b.name); };
+  // 지점 시트 후보(안내·양식 시트 제외)를 먼저 모아 대시보드 지점과 한꺼번에 짝짓는다.
+  const isBranchSheetTitle = (t)=> !/_양식$/.test(t) && MGMT_SKIP_SHEETS.indexOf(t) < 0;
+  const resolved = resolveMgmtSheets((wb.SheetNames || []).map(n=> String(n).trim()).filter(isBranchSheetTitle), officialNames, mgmtOfficialBranchNames(wb, true));
+  // 이 파일로 호실을 알 수 없는 시트(호텔 시트·읽지 못한 시트): 이름이 겹치는 지점은 전부 건드리지 않는다.
+  const protect = (t)=>{
+    const norm = mgmtSheetNorm(t);
+    if(!norm) return;
+    (DB.branches || []).forEach(b=>{
+      const x = normalizeForDoorlockBranchMatch(b.name);
+      if(x && (x === norm || x.includes(norm) || norm.includes(x))) protectedBranches.add(b.name);
+    });
+  };
   const kept = new Map();      // 지점 -> 관리표가 비어 기존 값을 유지한 호실 수
 
   (wb.SheetNames || []).forEach(sheetName=>{
     const title = String(sheetName).trim();
-    if(MGMT_SKIP_SHEETS.indexOf(title) >= 0){ if(title !== '지점_목록') protect(title); return; }
+    if(MGMT_SKIP_SHEETS.indexOf(title) >= 0){ if(title !== '지점_목록' && title !== '호텔스테이_객실별인원') protect(title); return; }
     let grid;
     try{ grid = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header:1, defval:'' }); }
     catch(e){ warnings.push(`${title} 시트를 읽지 못했습니다: ${(e && e.message) || e}`); protect(title); return; }
-    if(!grid || grid.length < 2) return;
-    const hdr = (grid[0] || []).map(nk);
-    if(hdr.indexOf('호수') < 0 || hdr.indexOf('방타입') < 0) return;   // 지점 시트가 아님
-
     if(/_양식$/.test(title)) return;                                    // 빈 입력 양식 시트
+    if(!grid || grid.length < 2){ protect(title); return; }
+    const hdr = (grid[0] || []).map(nk);
+    if(hdr.indexOf('호수') < 0 || hdr.indexOf('방타입') < 0){ protect(title); return; }   // 지점 시트가 아님(또는 머리글이 깨짐)
     const rule = Object.assign({}, MGMT_PRICE_RULES[nk(title)] || { base: '가격' });
     const typeCols = [];
     hdr.forEach((h, i)=>{ if(h === '방타입') typeCols.push(i); });
@@ -8386,14 +8476,33 @@ function parseManagementWorkbook(wb){
       }
     });
 
-    const branch = resolveMgmtBranchName(title, officialNames);
+    const branch = resolved.get(title) || { name: '먼슬리브 ' + title, matched: false };
+    if(branch.hotel){
+      warnings.push(`${title} 시트 — 호텔 스테이 지점이라 대시보드에 만들지 않습니다.`);
+      protect(title);
+      return;
+    }
+    if(branch.ambiguous){
+      // 어느 지점인지 정할 수 없는 시트는 읽지 않는다(엉뚱한 지점에 호실을 만들거나 지우지 않게).
+      warnings.push(`${title} 시트 — 어느 지점인지 정할 수 없어 건너뜁니다(후보: ${branch.candidates.map(n=> cleanKeyLoose(n)).join(', ')}). 이 지점들의 가격·호실은 이번에 바뀌지 않습니다.`);
+      branch.candidates.forEach(n=> protectedBranches.add(n));
+      ambiguousSheets.push({ title, candidates: branch.candidates });
+      return;
+    }
     if(!branch.matched) unresolved.push(title);
+    let rowsSeen = 0;
 
     let count = 0;
     for(let r = 1; r < grid.length; r++){
       const cells = grid[r] || [];
       const roomRaw = cleanKeyLoose(cells[iRoom]);
-      if(!roomRaw || !/^\d/.test(roomRaw)) continue;      // 빈 줄·합계 줄
+      if(!roomRaw) continue;                               // 빈 줄
+      // 호수는 보통 숫자로 시작한다. "B01"·"옥탑"처럼 글자로 시작하는 호수는 방타입과 가격이 함께
+      // 적혀 있을 때만 호실로 본다(합계·비고 줄을 호실로 읽지 않게).
+      if(!/^\d/.test(roomRaw)){
+        if(/합계|소계|총계|평균|비고|메모/.test(roomRaw)) continue;
+        if(!cleanKeyLoose(cells[iType]) || mgmtFirst(parseMgmtMoney(cells[iBase])) == null) continue;
+      }
       // "101 (오키도키)"처럼 호수 뒤에 괄호 구분 표기가 붙은 칸도 "101호"로 맞춘다.
       const roomNo = /^\d+(?:\.0+)?(?:\s*\([^)]*\))?$/.test(roomRaw) ? (String(parseInt(roomRaw, 10)) + '호') : roomRaw;
       const rowBranchName = resolveMgmtRoomTagBranch(roomRaw) || branch.name;
@@ -8408,6 +8517,7 @@ function parseManagementWorkbook(wb){
         warnings.push(`[${title} ${roomNo}] 방타입이 비어 있어 "${type}"(으)로 저장합니다.`);
       }
       structure.push({ b: rowBranchName, num: roomNo, r: type, occ: (iOcc >= 0) ? cells[iOcc] : '' });
+      rowsSeen++;
 
       let p1 = mgmtFirst(parseMgmtMoney(cells[iBase]));
       if(iNewPrice >= 0){
@@ -8459,6 +8569,15 @@ function parseManagementWorkbook(wb){
       count++;
     }
     if(count > 0) sheetsUsed.push(title);
+    if(rowsSeen === 0){
+      // 머리글만 있고 호실이 한 줄도 없는 시트. "호실이 0개"로 믿고 지점을 비우면 안 되므로 그대로 둔다.
+      if(branch.matched){
+        protectedBranches.add(branch.name);
+        warnings.push(`${title} 시트 — 호실이 한 줄도 없어 이 지점은 건드리지 않습니다.`);
+      }
+      const ui = unresolved.indexOf(title);
+      if(ui >= 0) unresolved.splice(ui, 1);
+    }
   });
 
   if(items.length === 0){
@@ -8468,7 +8587,7 @@ function parseManagementWorkbook(wb){
 
   // 대시보드에 없는 지점명으로 저장되면 그 지점 방 카드에는 가격이 조용히 안 붙는다.
   unresolved.forEach(t=>{
-    warnings.push(`${t} 시트 — 대시보드에 없는 지점이라 "${resolveMgmtBranchName(t, officialNames).name}"(으)로 저장합니다.`);
+    warnings.push(`${t} 시트 — 대시보드에 없는 지점이라 "${(resolved.get(t) || {}).name || ('먼슬리브 ' + t)}"(으)로 저장합니다.`);
   });
 
   kept.forEach((n, b)=>{
@@ -8517,16 +8636,25 @@ function parseManagementWorkbook(wb){
      1) 입실자(입실 예정 포함)나 예약이 있는 호실은 지우지 않고 알려준다 — 지우면 입실자 정보가 사라진다.
      2) 이 파일로 호실을 알 수 없는 지점(호텔 시트, 읽지 못한 시트 = protectedBranches)과 제주는 건드리지 않는다.
         파일 자체를 못 읽으면 parseManagementWorkbook이 error를 돌려줘 아무것도 하지 않는다.
-     3) 한 지점에서 호실 하나가 사라지고 하나가 새로 생기면 번호만 바뀐 것으로 보고(8층방 -> 801호)
-        둘 다 그대로 둔 채 알려준다 — 지우고 새로 만들면 그 방의 계약 이력 연결이 끊긴다.
+     3) 한 지점에 사라진 호실과 새 호실이 함께 있으면 번호가 바뀐 것일 수 있어(8층방 -> 801호)
+        그 지점은 그대로 둔 채 알려준다 — 지우고 새로 만들면 그 방의 계약 이력 연결이 끊긴다.
+     4) 시트 이름으로 지점을 하나로 정할 수 없으면(resolveMgmtSheets의 ambiguous) 그 시트는 읽지 않고
+        후보 지점도 건드리지 않는다. 호실이 한 줄도 없는 시트의 지점, 호텔 지점도 마찬가지다.
    호실은 방 카드 가격과 같은 규칙(normalizeRoomNo, "201호" = "201")으로 맞춘다. */
+// 한 번의 업로드로 지울 수 있는 양의 상한. 관리표 일부만 담긴 파일이나 줄이 통째로 지워진 시트를
+// 올리면 멀쩡한 지점·호실이 한꺼번에 "관리표에 없음"이 된다. 지점은 한 번에 하나, 호실은 합쳐서
+// MGMT_MAX_DELETE_ROOMS개까지만 지우고, 그보다 많으면 이번 업로드에서는 아무것도 지우지 않는다
+// (만들기·가격은 그대로 반영). 실제로 그만큼 없어진 것이면 지점 삭제·호실 삭제로 직접 지운다.
+const MGMT_MAX_DELETE_ROOMS = 10;
 function mgmtOccupancyLabel(v){
   const n = parseInt(String(v == null ? '' : v).replace(/[^0-9]/g, ''), 10);
   if(!isFinite(n) || n <= 0) return '';
   return n >= 2 ? '2인실' : '1인실';
 }
+// 지우면 안 되는 호실: 입실자(입실 예정 포함)·예약이 있거나, 누군가의 방이동 목적지로 잡혀 있는 방.
 function mgmtRoomHeld(room){
-  return !!room.reserved || (DB.residents || []).some(p=> p.roomId === room.id);
+  return !!room.reserved || (DB.residents || []).some(p=>
+    p.roomId === room.id || (p.pendingRoomMove && p.pendingRoomMove.toRoomId === room.id));
 }
 function mgmtRoomText(n){ const t = String(n == null ? '' : n); return /^\d+$/.test(t) ? t + '호' : t; }
 function mgmtStructurePlan(structure, protectedBranches){
@@ -8538,6 +8666,7 @@ function mgmtStructurePlan(structure, protectedBranches){
     byBranch.get(it.b).push(it);
   });
   const plan = { newBranches: [], goneBranches: [], newRooms: [], goneRooms: [], occChanges: [], renames: [] };
+  const residentsIn = (room)=> (DB.residents || []).filter(p=> p.roomId === room.id).length;
 
   byBranch.forEach((list, name)=>{
     const branch = (DB.branches || []).find(b=> b.name === name);
@@ -8555,13 +8684,18 @@ function mgmtStructurePlan(structure, protectedBranches){
       const room = dashKeys.get(key);
       if(!room){ adds.push({ branch, label, num: it.num, type: it.r, occ: it.occ }); return; }
       const occ = mgmtOccupancyLabel(it.occ);
-      if(occ && room.occupancy && room.occupancy !== occ) plan.occChanges.push({ room, label, num: it.num, from: room.occupancy, to: occ });
+      // 두 명이 살고 있는 방을 1인실로 낮추면 입실자 한 명이 화면에서 밀려나므로 그런 방은 그대로 둔다.
+      if(occ && room.occupancy && room.occupancy !== occ && !(occ === '1인실' && residentsIn(room) > 1)){
+        plan.occChanges.push({ room, label, num: it.num, from: room.occupancy, to: occ });
+      }
     });
     dashRooms.forEach(r=>{
       if(!sheetKeys.has(roomKey(r.number))) gones.push({ room: r, label, num: r.number, held: mgmtRoomHeld(r) });
     });
-    if(adds.length === 1 && gones.length === 1){
-      plan.renames.push({ label, from: gones[0].num, to: adds[0].num });
+    // 같은 지점에서 사라진 호실과 새 호실이 함께 있으면 번호가 바뀐 것일 수 있다(8층방 -> 801호).
+    // 지우고 새로 만들면 그 방의 계약 이력 연결이 끊기므로, 이 지점은 둘 다 그대로 두고 알려준다.
+    if(adds.length && gones.length){
+      plan.renames.push({ label, gone: gones.map(g=> g.num), added: adds.map(x=> x.num) });
       return;
     }
     plan.newRooms.push(...adds);
@@ -8569,10 +8703,14 @@ function mgmtStructurePlan(structure, protectedBranches){
   });
 
   (DB.branches || []).forEach(b=>{
-    if(byBranch.has(b.name) || safe.has(b.name) || isJejuBranch(b)) return;
+    if(byBranch.has(b.name) || safe.has(b.name) || isJejuBranch(b) || isMgmtHotelBranch(b)) return;
     const rooms = (DB.rooms || []).filter(r=> r.branchId === b.id);
     plan.goneBranches.push({ branch: b, label: branchLabel(b), rooms, held: rooms.filter(mgmtRoomHeld).length });
   });
+  const delRooms = plan.goneRooms.filter(r=> !r.held).length + plan.goneBranches.reduce((a, b)=> a + (b.rooms.length - b.held), 0);
+  if(plan.goneBranches.length > 1 || delRooms > MGMT_MAX_DELETE_ROOMS){
+    plan.deleteBlocked = { branches: plan.goneBranches.length, rooms: delRooms };
+  }
   return plan;
 }
 function mgmtStructureSummary(plan){
@@ -8581,6 +8719,12 @@ function mgmtStructureSummary(plan){
   if(plan.newBranches.length) lines.push(`· 새 지점 ${plan.newBranches.length}개 만들기: ` + few(plan.newBranches, b=> `${b.name}(호실 ${b.items.length}개)`, 5));
   if(plan.newRooms.length) lines.push(`· 새 호실 ${plan.newRooms.length}개 만들기: ` + few(plan.newRooms, r=> `${r.label} ${mgmtRoomText(r.num)}`, 8));
   const del = plan.goneRooms.filter(r=> !r.held), keep = plan.goneRooms.filter(r=> r.held);
+  if(plan.deleteBlocked){
+    const where = [...new Set(plan.goneBranches.map(b=> b.label).concat(plan.goneRooms.map(r=> r.label)))];
+    lines.push(`⚠ 관리표에 없는 지점 ${plan.deleteBlocked.branches}개·빈 호실 ${plan.deleteBlocked.rooms}개가 있지만, 한 번에 지우기에는 너무 많아 이번에는 아무것도 삭제하지 않습니다.`
+      + ` 관리표 전체가 담긴 파일이 맞는지 확인하세요(해당 지점: ${few(where, x=> x, 8)}).`
+      + ` 실제로 없어진 것이면 지점 삭제·호실 삭제로 직접 지워주세요.`);
+  }else{
   if(del.length) lines.push(`· 관리표에 없는 호실 ${del.length}개 삭제: ` + few(del, r=> `${r.label} ${mgmtRoomText(r.num)}`, 8));
   if(keep.length) lines.push(`· 관리표에 없지만 입실자·예약이 있어 남기는 호실 ${keep.length}개: ` + few(keep, r=> `${r.label} ${mgmtRoomText(r.num)}`, 8));
   plan.goneBranches.forEach(b=>{
@@ -8588,16 +8732,22 @@ function mgmtStructureSummary(plan){
       ? `· 관리표에 없는 지점 "${b.label}": 입실자·예약이 있는 호실 ${b.held}개가 있어 지점은 남김` + (b.rooms.length > b.held ? `(빈 호실 ${b.rooms.length - b.held}개는 삭제)` : '')
       : `· 관리표에 없는 지점 "${b.label}" 삭제(호실 ${b.rooms.length}개)`);
   });
+  }
   if(plan.occChanges.length) lines.push(`· 인실 구분 변경 ${plan.occChanges.length}개: ` + few(plan.occChanges, r=> `${r.label} ${mgmtRoomText(r.num)} ${r.from}→${r.to}`, 6));
   plan.renames.forEach(r=>{
-    lines.push(`· ${r.label} ${mgmtRoomText(r.from)} → ${mgmtRoomText(r.to)}: 번호만 바뀐 것으로 보여 그대로 둡니다. 방 카드 연필 > 호실 번호에서 바꿔주세요.`);
+    lines.push(`· ${r.label}: 관리표에 없는 호실(${r.gone.map(mgmtRoomText).join(', ')})과 새 호실(${r.added.map(mgmtRoomText).join(', ')})이 함께 있어 그대로 둡니다. 번호가 바뀐 것이면 방 카드 연필 > 호실 번호에서 바꾸고, 정말 없어진 방이면 호실 삭제로 지운 뒤 다시 올려주세요.`);
   });
   if(lines.length === 0) return '\n\n지점·호실: 관리표와 대시보드가 같습니다.';
-  return '\n\n지점·호실 (저장하면 관리표대로 함께 반영됩니다):\n' + lines.join('\n');
+  // 지워지는 것이 있으면 맨 위에서 먼저 알린다.
+  const delBranches = plan.deleteBlocked ? 0 : plan.goneBranches.filter(b=> !b.held).length;
+  const delRooms = plan.deleteBlocked ? 0 : del.length + plan.goneBranches.reduce((a, b)=> a + (b.rooms.length - b.held), 0);
+  const loud = (delBranches > 0 || delRooms > 0)
+    ? `\n⚠ 저장하면 지점 ${delBranches}개, 호실 ${delRooms}개가 삭제됩니다.` : '';
+  return '\n\n지점·호실 (저장하면 관리표대로 함께 반영됩니다):' + loud + '\n' + lines.join('\n');
 }
 // 계획을 실제로 반영한다. 저장(scheduleSave)은 부르는 쪽에서 한다.
 function applyMgmtStructure(plan){
-  const res = { branches: 0, rooms: 0, removedRooms: 0, removedBranches: 0, occ: 0, kept: [], renames: plan.renames.length };
+  const res = { branches: 0, rooms: 0, removedRooms: 0, removedBranches: 0, occ: 0, kept: [], renames: plan.renames.map(r=> r.label) };
   const addRoom = (branch, num, type, occ)=>{
     const number = String(num == null ? '' : num).replace(/호$/, '');
     if(!number || roomNumberTaken(branch.id, number, null)) return;
@@ -8623,6 +8773,7 @@ function applyMgmtStructure(plan){
   });
   plan.newRooms.forEach(r=> addRoom(r.branch, r.num, r.type, r.occ));
   plan.occChanges.forEach(c=>{ c.room.occupancy = c.to; res.occ++; });
+  if(plan.deleteBlocked){ res.deleteBlocked = plan.deleteBlocked; return res; }
   plan.goneRooms.forEach(g=>{
     if(mgmtRoomHeld(g.room)){ res.kept.push(`${g.label} ${mgmtRoomText(g.num)}`); return; }
     removeRoom(g.room);
@@ -8910,7 +9061,7 @@ const HANDOVER_NOTES = [
     '관리표에 1박 금액이 비어 있는 지점이 있다(오산의 신규 1박). 빈 칸을 0원으로 덮어쓰면 연장 계산기가 0원을 계산하므로, 업로드 시 그런 칸은 원장에 이미 있는 금액을 유지한다. 이 안전장치를 제거하지 말 것.',
     '같은 지점·룸타입인데 호실마다 가격이 다른 곳이 있다(구로 트리니티B는 3가지, 고려대 206호). 그래서 연장·환불 계산기에는 룸타입 선택이 없고(담당자 요청으로 삭제), 지점에서 호실을 바로 골라 그 호실이 들어있는 행에서 가격을 가져온다. 룸타입으로 찾으면 나머지 가격대의 호실이 사라지거나 금액이 틀린다.',
     '2026-12 관리표 개편: 고시원 시트의 입실료 열이 "기존 가격/신규 가격/목표 가격"으로 바뀌었다. 지점별 규칙(MGMT_PRICE_RULES)의 열이 없으면 MGMT_BASE_PRICE_FALLBACKS 순서("기존 가격" → "가격")로 찾는다. 개편된 양식에서는 "신규 가격"이 적힌 호실은 그 값을 p1로 쓰고 비어 있을 때만 "기존 가격"을 쓴다(담당자 확인 사항). 가격 열이 없는 호텔·호스텔 시트와 "_양식" 시트는 조용히 건너뛴다. 시트 이름의 괄호 표기·오타("서울대밴처타운역(오키도키)")는 cleanMgmtSheetTitle에서 정리하고, "101 (오키도키)" 같은 호수도 "101호"로 맞춘다. 서울대 시트는 두 지점이 한 시트에 있다(1층 = 오키도키 지점, 2~3층 = 서울대벤처타운역). 호수 칸의 괄호 표기가 지점명·단축명에 들어 있는 지점이 하나면 그 행은 그 지점으로 저장한다(resolveMgmtRoomTagBranch).',
-    '지점·호실 목록의 원본은 관리표다(2026-12 담당자 결정: 관리표를 절대적으로 신뢰). 방 가격 관리에 관리표를 올리면 가격과 함께 지점·호실도 관리표대로 맞춘다: 관리표에만 있는 지점·호실은 만들고(오픈 전 지점 포함, 호텔 스테이 제외), 대시보드에만 있는 지점·호실은 지운다(mgmtStructurePlan / applyMgmtStructure). 지우지 않는 예외는 세 가지 — 입실자·입실 예정자·예약이 있는 호실, 이 파일로 호실을 알 수 없는 지점(호텔 시트·읽지 못한 시트·제주), 한 지점에서 호실 하나가 사라지고 하나가 생긴 경우(번호만 바뀐 것으로 보고 둘 다 그대로 둔 채 안내). 이 예외들은 관리표를 의심해서가 아니라 입실자 정보·계약 이력 연결이 되돌릴 수 없이 끊기는 것을 막는 장치이니 없애지 말 것.',
+    '지점·호실 목록의 원본은 관리표다(2026-12 담당자 결정: 관리표를 절대적으로 신뢰). 방 가격 관리에 관리표를 올리면 가격과 함께 지점·호실도 관리표대로 맞춘다: 관리표에만 있는 지점·호실은 만들고(오픈 전 지점 포함, 호텔 스테이 제외), 대시보드에만 있는 지점·호실은 지운다(mgmtStructurePlan / applyMgmtStructure). 한 번에 지점 1개·빈 호실 MGMT_MAX_DELETE_ROOMS개를 넘게 지워야 하면 일부만 담긴 파일로 보고 아무것도 지우지 않는다. 그 밖에 지우지 않는 예외 — 입실자·입실 예정자·예약이 있는 호실, 이 파일로 호실을 알 수 없는 지점(호텔 시트·읽지 못한 시트·제주), 한 지점에 사라진 호실과 새 호실이 함께 있는 경우(번호가 바뀐 것일 수 있어 그 지점은 그대로 둔 채 안내), 호텔 지점, 시트 이름으로 지점을 하나로 정할 수 없는 경우, 호실이 한 줄도 없는 시트. 이 예외들은 관리표를 의심해서가 아니라 입실자 정보·계약 이력 연결이 되돌릴 수 없이 끊기는 것을 막는 장치이니 없애지 말 것.',
     '방배 이수역은 7~9월 입실료가 다르다. 분기마다 다시 올리는 것을 잊기 쉬워서, 원장에 평시가와 성수기가를 함께 저장하고 조회 시점의 달로 고른다(p1Alt / altMonths). 시기별 가격이 있는 지점이 늘면 관리표 규칙표(MGMT_PRICE_RULES)에 alt 열만 추가하면 된다.',
     '관리자 설정의 사용법·주의사항은 화면 문구가 아니라 도움말(adminHelpSections — 관리자 설정 상단 "도움말"과 각 영역 제목 옆 ?)에 모아 두었다. 화면에서 설명 문구를 뺐기 때문에, 관리자 설정에 버튼이나 동작을 추가·변경하면 도움말도 반드시 함께 고칠 것 — 도움말이 틀리면 사용자가 알아챌 방법이 없다.',
     '중복 계약 정리는 버튼 하나로 세 기준(완전 동일 → 계약일만 정정 → 계약기간만 정정)을 차례로 적용한다. 기준별로 따로 판정해 합치면 서로를 근거로 한 묶음을 통째로 지울 수 있어서(완전히 같은 A·A′ 사이에 계약기간만 고친 C가 끼어 등록된 경우), 앞 단계에서 지울 계약은 빼고 다음 단계를 판정한다(planContractDedupe). 판정 함수에 pool을 넘기는 이유가 이것이니 없애지 말 것.',
