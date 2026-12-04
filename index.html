@@ -1322,7 +1322,7 @@ function coalesceEditRows(rowsDesc){
 // 보인다" 같은 문제는 화면만 봐서는 캐시를 쓴 건지, 서버에서 0건을 받은 건지, 권한 오류로
 // 실패한 건지 구분이 안 돼서 진단이 계속 헛돌았다. 관리자 설정의 "데이터 로딩 상태"에서
 // 그대로 보여준다.
-const APP_BUILD = '2026-12-03-c';
+const APP_BUILD = '2026-12-04-a';
 let LOAD_DIAG = {
   contracts: { count: 0, source: '아직 불러오지 않음', error: '' },
   history:   { count: 0, source: '아직 불러오지 않음', error: '' },
@@ -9389,8 +9389,7 @@ function renderDueSoonStatsCard(){
     const chip = document.createElement('span');
     chip.className = dueChipClass(item.resident, item.daysLeft) + ' overdue-room-chip';
     chip.textContent = `${item.room.number}호 ${item.daysLeft===0 ? '오늘 만기' : item.daysLeft + '일 전'}`;
-    const chName = isExternalChannelResident(item.resident) ? `${cleanKeyLoose(item.resident.channel)} · ` : '';
-    chip.title = `${chName}만기 ${item.resident.moveOut} · 해당 호실로 이동`;
+    chip.title = `${item.room.number}호 ${cleanKeyLoose(item.resident.name) || '(이름 없음)'}`;
     chip.onclick = ()=>{
       if(!item.branch) return;
       UI.view = 'branch';
